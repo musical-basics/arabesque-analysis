@@ -1,0 +1,116 @@
+{
+  "source_video": "/Users/lionelyu/Music/Arabesque Jul 14 2026/IMG_0730.MOV",
+  "output_video": "/Users/lionelyu/Music/Arabesque Jul 14 2026/Arabesque No 1 - Lionel Yu.mp4",
+  "full_midi": "/Users/lionelyu/Music/Arabesque Jul 14 2026/Arabesque No 1 - full session transcription.mid",
+  "workdir": "/Users/lionelyu/Music/Arabesque Jul 14 2026/pipeline/build",
+  "take_start": 120.8,
+  "take_end": 433.5,
+  "fps": 30,
+  "title": {
+    "heading": "ARABESQUE  No. 1",
+    "subheading": "Claude Debussy",
+    "credit": "performed by Lionel Yu",
+    "visible": [
+      0.6,
+      9.8
+    ]
+  },
+  "end_card": {
+    "script": "fin.",
+    "caption": "Arabesque No. 1  \u00b7  Claude Debussy",
+    "start_before_end": 5.7
+  },
+  "quotes": [
+    "Music is the space between the notes.",
+    "Art is the most beautiful of all lies.",
+    "Music is the expression of the movement of the waters, the play of curves described by changing breezes.",
+    "Extreme complication is contrary to art.",
+    "There is nothing more musical than a sunset."
+  ],
+  "quote_window": [
+    30.0,
+    285.0
+  ],
+  "quote_min_spacing": 38.0,
+  "quote_hold": 8.4,
+  "panel": {
+    "px_per_second": 160,
+    "gradient_top": 700,
+    "strip_height": 316,
+    "roll_height": 226,
+    "wave_center": 272,
+    "wave_halfheight": 40
+  },
+  "ken_burns": {
+    "zoom_mid": 1.05,
+    "zoom_amp": 0.04,
+    "zoom_period": 95.0,
+    "pan_x_period": 140.0,
+    "pan_y_period": 115.0,
+    "pan_x_bias": -0.4,
+    "pan_y_bias": 0.2
+  },
+  "video_bw": true,
+  "quote_font": {
+    "path": "/System/Library/Fonts/Supplemental/Georgia Italic.ttf",
+    "index": 0,
+    "size": 42
+  },
+  "score": {
+    "musicxml": "/Users/lionelyu/Music/Arabesque Jul 14 2026/arabesque-l-66-no-1-in-e-major.mxl",
+    "output_video": "/Users/lionelyu/Music/Arabesque Jul 14 2026/Arabesque No 1 - Lionel Yu (with score).mp4",
+    "height": 322,
+    "width": 1064,
+    "margin_right": 30,
+    "margin_top": 30,
+    "playhead_frac": 0.38,
+    "feather": 60,
+    "opacity": 0.94,
+    "scrim_alpha": 0.52,
+    "scroll_smooth": 0.8,
+    "duck_alpha": 0.1,
+    "glow_sec": 0.8
+  },
+  "chords": {
+    "enabled": true,
+    "velocity_exponent": 1.5,
+    "duration_bonus": 0.5,
+    "duration_cap": 2.0,
+    "bass_boost": 1.25,
+    "bass_split": 55,
+    "apex_min_pitch": 72,
+    "top_note_boost": 1.15,
+    "bass_root_bonus": 0.1,
+    "bass_register": 60,
+    "bass_strength_min": 1.6,
+    "bass_min_spacing": 0.85,
+    "chord_strike_min_notes": 3,
+    "chord_strike_window": 0.09,
+    "min_total_weight": 0.08,
+    "extension_min_share": 0.14,
+    "carry_weight": 0.22,
+    "complexity_penalty": 0.015,
+    "root_presence_bonus": 0.3
+  },
+  "chord_tint": {
+    "enabled": true,
+    "angle_map": "dissonance",
+    "alpha": 0.14,
+    "lightness": 0.55,
+    "sat_scale": 2.4,
+    "fade": 0.6
+  },
+  "audio_fade_in": 1.0,
+  "audio_fade_out": 3.0,
+  "video_fade_in": 1.2,
+  "video_fade_out": 2.5,
+  "still_times": [
+    3.0,
+    21.0,
+    61.4,
+    150.0,
+    240.0,
+    305.0,
+    311.5
+  ]
+}

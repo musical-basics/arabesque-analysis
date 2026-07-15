@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Chord Ground-Truth Annotator — Arabesque No. 1</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background:#191714; color:#efe8d8; font:14px/1.45 system-ui, sans-serif; overflow:hidden; }
+  header { display:flex; gap:9px; align-items:center; padding:10px 14px; background:#221f1a;
+           border-bottom:1px solid #3a352c; flex-wrap:wrap; }
+  header h1 { font-size:15px; font-weight:600; margin-right:6px; color:#e8c98a; }
+  button { background:#3a352c; color:#efe8d8; border:1px solid #57503f; border-radius:6px;
+           padding:5px 11px; font-size:13px; cursor:pointer; }
+  button:hover { background:#4a4335; }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:#8a6d3b; border-color:#a8874e; }
+  button.active { background:#8a6d3b; }
+  select { background:#2b271f; color:#efe8d8; border:1px solid #57503f; border-radius:6px; padding:5px; font-size:12.5px; max-width:210px; }
+  #time { font-variant-numeric:tabular-nums; color:#e8c98a; min-width:128px; }
+  #main { display:flex; height:calc(100vh - 92px); }
+  #canvasWrap { flex:1; position:relative; min-width:0; }
+  canvas { display:block; width:100%; height:100%; }
+  #side { width:300px; border-left:1px solid #3a352c; background:#201d18; display:flex; flex-direction:column; }
+  #side h2 { font-size:13px; padding:10px 12px 6px; color:#e8c98a; }
+  #annList { flex:1; overflow-y:auto; padding:0 8px 12px; }
+  .ann { display:flex; gap:6px; align-items:center; padding:2px 4px; border-radius:5px; }
+  .ann:hover { background:#2b271f; }
+  .ann.sel { background:#2e3a44; }
+  .ann .t { width:86px; color:#c9a55e; cursor:pointer; font-variant-numeric:tabular-nums; font-size:12px; }
+  .ann input { flex:1; background:#2b271f; border:1px solid #4a4335; color:#efe8d8; border-radius:4px;
+               padding:2px 6px; font-size:13px; min-width:0; }
+  .ann input.none { color:#7d7462; }
+  #hint { padding:8px 14px; font-size:12.5px; color:#9d937e; background:#221f1a; border-top:1px solid #3a352c; }
+  #editor { position:absolute; display:none; z-index:5; }
+  #editor input { background:#2b271f; border:1.5px solid #c9a55e; color:#fff; border-radius:5px;
+                  padding:5px 9px; font-size:14px; width:180px; box-shadow:0 4px 16px rgba(0,0,0,.55); }
+  #status { color:#9d937e; font-size:12.5px; margin-left:auto; }
+  #status.err { color:#e07a5f; }
+</style>
+</head>
+<body>
+<header>
+  <h1>♫ Chord Ground Truth</h1>
+  <button id="play" class="primary">▶ Play</button>
+  <span id="time">0:00.0 / 0:00</span>
+  <button data-rate="0.5">0.5×</button><button data-rate="0.75">0.75×</button><button data-rate="1" class="active">1×</button>
+  <button id="zin">＋</button><button id="zout">－</button>
+  <button id="undo">↩ Undo</button><button id="redo">↪ Redo</button>
+  <select id="bk"><option value="">backups…</option></select>
+  <button id="restore">Restore</button>
+  <button id="dl">⬇ JSON</button>
+  <span id="status"></span>
+</header>
+<div id="main">
+  <div id="canvasWrap"><canvas id="cv"></canvas>
+    <div id="editor"><input id="edInput" placeholder="e.g. E major / F#7 / none"></div>
+  </div>
+  <div id="side">
+    <h2 id="annCount">Chord spans</h2>
+    <div id="annList"></div>
+  </div>
+</div>
+<div id="hint">
+  The blue lane is split into chord spans by <b>dividers</b> (pre-seeded from the engine).
+  <b>Drag a divider</b> to move a boundary · <b>double-click inside a span</b> to add a divider there ·
+  <b>click a divider</b> to select it, then <b>Delete</b> merges the two spans ·
+  <b>click a span</b> to edit its chord name (“none” = silence). Undo = ⌘Z · Redo = ⇧⌘Z ·
+  click elsewhere to seek · space = play/pause · scroll = pan · ⌘+scroll = zoom.
+  Everything saves to SQLite instantly; backups run automatically.
+</div>
+<audio id="au" src="/audio.mp3" preload="auto"></audio>
+<script>
+let NOTES = [], SEGS = [], DUR = 1;
+let spans = [], actionCount = 0, undoN = 0, redoN = 0;
+let pxs = 80, viewT = 0, selDiv = null, dpr = window.devicePixelRatio || 1;
+let PMIN = 30, PMAX = 96;
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const au = document.getElementById('au');
+const wrap = document.getElementById('canvasWrap');
+const RULER = 26, BAND = 40, LANE = 46, DGRIP = 6;
+const laneTop = RULER + BAND, laneBot = RULER + BAND + LANE;
+
+function fmt(t){ const m = Math.floor(t/60), s = t-m*60; return m + ':' + (s<10?'0':'') + s.toFixed(1); }
+function x2t(x){ return viewT + x/pxs; }
+function t2x(t){ return (t-viewT)*pxs; }
+function resize(){ cv.width = wrap.clientWidth*dpr; cv.height = wrap.clientHeight*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0); }
+window.addEventListener('resize', resize);
+
+function setStatus(msg, err){ const el = document.getElementById('status');
+  el.textContent = msg; el.className = err ? 'err' : ''; }
+
+// ---------------- server io
+async function api(path, body){
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'},
+                                      body: JSON.stringify(body)} : undefined);
+  const j = await r.json();
+  if(j.error) throw new Error(j.error);
+  return j;
+}
+function applyState(st){
+  spans = st.spans; actionCount = st.action_count; undoN = st.undo_n; redoN = st.redo_n;
+  document.getElementById('undo').disabled = !undoN;
+  document.getElementById('redo').disabled = !redoN;
+  setStatus(`saved · ${actionCount} actions`);
+  renderList();
+}
+async function commit(){
+  try { applyState(await api('/api/commit', {spans})); }
+  catch(e){ setStatus('SAVE FAILED: '+e.message, true); }
+}
+async function load(){
+  try {
+    const meta = await api('/api/meta');
+    NOTES = meta.notes; SEGS = meta.segs; DUR = meta.dur;
+    PMIN = Math.min(...NOTES.map(n=>n[2]))-1; PMAX = Math.max(...NOTES.map(n=>n[2]))+1;
+    applyState(await api('/api/state'));
+  } catch(e){ setStatus('server offline? '+e.message, true); }
+}
+
+// ---------------- drawing
+function draw(){
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = '#191714'; ctx.fillRect(0,0,W,H);
+  const rollY = laneBot, rollH = H-rollY;
+  ctx.fillStyle = '#221f1a'; ctx.fillRect(0,0,W,RULER);
+  const step = pxs>140?1:pxs>50?5:10;
+  ctx.font = '11px system-ui'; ctx.textBaseline = 'top';
+  for(let t=Math.floor(viewT); t<viewT+W/pxs+1; t++){
+    const x = t2x(t);
+    if(t%step===0){ ctx.fillStyle='#57503f'; ctx.fillRect(x,0,1,RULER);
+      ctx.fillStyle='#9d937e'; ctx.fillText(fmt(t), x+4, 7);
+      if(rollH>0){ ctx.fillStyle='rgba(87,80,63,.15)'; ctx.fillRect(x,rollY,1,rollH); } }
+    else if(pxs>50){ ctx.fillStyle='#332f27'; ctx.fillRect(x,RULER-8,1,8); }
+  }
+  // engine reference band (read-only)
+  ctx.fillStyle = '#1f1c17'; ctx.fillRect(0,RULER,W,BAND);
+  for(const [t0,t1,lbl,conf] of SEGS){
+    const x0 = t2x(t0), x1 = t2x(t1);
+    if(x1<0||x0>W) continue;
+    ctx.fillStyle = `rgba(200,165,94,${0.12+0.18*Math.min(conf,1)})`;
+    ctx.fillRect(x0+1, RULER+3, x1-x0-2, BAND-6);
+    if(x1-x0 > 28){ ctx.fillStyle = '#d8b97a'; ctx.font = '12px Georgia';
+      ctx.fillText(lbl, Math.max(x0+4, 2), RULER+8); }
+  }
+  ctx.fillStyle='#9d937e'; ctx.font='9.5px system-ui'; ctx.fillText('engine', 3, RULER+2);
+  // annotation lane: spans + dividers
+  ctx.fillStyle = '#20242a'; ctx.fillRect(0,laneTop,W,LANE);
+  for(let i=0;i<spans.length;i++){
+    const s = spans[i], x0 = t2x(s.t0), x1 = t2x(s.t1);
+    if(x1<0||x0>W) continue;
+    const none = s.label==='none' || s.label==='';
+    ctx.fillStyle = none ? 'rgba(110,110,110,.07)'
+      : `rgba(126,184,214,${i%2?0.14:0.22})`;
+    ctx.fillRect(x0, laneTop+2, x1-x0, LANE-4);
+    if(x1-x0 > 20){
+      ctx.font='13.5px Georgia';
+      ctx.fillStyle = none ? '#6e6552' : '#cfe8f7';
+      ctx.fillText(s.label||'?', x0+6, laneTop+15, Math.max(x1-x0-10, 12));
+    }
+  }
+  for(let i=1;i<spans.length;i++){
+    const x = t2x(spans[i].t0);
+    if(x<0||x>W) continue;
+    const sel = selDiv===i;
+    ctx.fillStyle = sel ? '#ffd27e' : '#7eb8d6';
+    ctx.fillRect(x-1, laneTop, sel?3:2, LANE);
+    ctx.beginPath(); ctx.moveTo(x-4, laneTop); ctx.lineTo(x+4, laneTop); ctx.lineTo(x, laneTop+6);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle='#9d937e'; ctx.font='9.5px system-ui'; ctx.fillText('yours', 3, laneTop+2);
+  // notes
+  const nh = Math.max(3, Math.min(8, rollH/(PMAX-PMIN+1)));
+  for(const [on,off,p,v] of NOTES){
+    const x0 = t2x(on), x1 = t2x(off);
+    if(x1<0||x0>W) continue;
+    const y = rollY + (1-(p-PMIN)/(PMAX-PMIN))*(rollH-nh);
+    const b = 0.55+0.45*v/127;
+    ctx.fillStyle = p<60 ? `rgba(205,155,88,${b})` : `rgba(242,235,216,${b})`;
+    ctx.beginPath(); ctx.roundRect(x0, y, Math.max(x1-x0,3), nh-1, 2); ctx.fill();
+  }
+  const px = t2x(au.currentTime);
+  if(px>=0&&px<=W){ ctx.fillStyle='#fff4d6'; ctx.fillRect(px,0,1.5,H); }
+  document.getElementById('time').textContent = fmt(au.currentTime)+' / '+fmt(DUR);
+}
+function loopFrame(){
+  if(!au.paused){
+    const W = wrap.clientWidth, px = t2x(au.currentTime);
+    if(px > W*0.85) viewT = au.currentTime - W*0.15/pxs;
+    if(px < 0) viewT = Math.max(0, au.currentTime - W*0.15/pxs);
+  }
+  draw(); requestAnimationFrame(loopFrame);
+}
+
+// ---------------- editor
+const editor = document.getElementById('editor'), edInput = document.getElementById('edInput');
+let editing = null;
+function openEditor(i){
+  editing = i;
+  editor.style.display = 'block';
+  editor.style.left = Math.max(4, Math.min(t2x(spans[i].t0), wrap.clientWidth-200))+'px';
+  editor.style.top = (laneBot+6)+'px';
+  edInput.value = spans[i].label;
+  edInput.focus(); edInput.select();
+}
+function closeEditor(commitIt){
+  if(commitIt && editing!==null){
+    const v = edInput.value.trim();
+    if(v !== spans[editing].label){ spans[editing].label = v || 'none'; commit(); }
+  }
+  editor.style.display='none'; editing=null;
+}
+edInput.addEventListener('keydown', e=>{
+  if(e.key==='Enter') closeEditor(true);
+  if(e.key==='Escape') closeEditor(false);
+  e.stopPropagation();
+});
+edInput.addEventListener('blur', ()=>closeEditor(true));
+
+// ---------------- interactions
+let drag = null; // {i (divider index), moved}
+function hitDivider(x, y){
+  if(y < laneTop-4 || y > laneBot) return null;
+  for(let i=1;i<spans.length;i++){
+    if(Math.abs(t2x(spans[i].t0)-x) <= DGRIP) return i;
+  }
+  return null;
+}
+function spanAt(t){ return spans.findIndex(s=>t>=s.t0 && t<s.t1); }
+
+cv.addEventListener('mousedown', e=>{
+  const d = hitDivider(e.offsetX, e.offsetY);
+  if(d){ drag = {i:d, moved:false}; selDiv = d; }
+});
+cv.addEventListener('mousemove', e=>{
+  if(drag){
+    const i = drag.i, t = x2t(e.offsetX);
+    const lo = spans[i-1].t0 + 0.2, hi = spans[i].t1 - 0.2;
+    const nt = +Math.max(lo, Math.min(hi, t)).toFixed(2);
+    if(Math.abs(t2x(nt) - t2x(spans[i].t0)) > 1) drag.moved = true;
+    spans[i-1].t1 = nt; spans[i].t0 = nt;
+    cv.style.cursor = 'ew-resize';
+    return;
+  }
+  const d = hitDivider(e.offsetX, e.offsetY);
+  cv.style.cursor = d ? 'ew-resize'
+    : (e.offsetY>laneTop && e.offsetY<laneBot ? 'pointer' : 'crosshair');
+});
+window.addEventListener('mouseup', ()=>{
+  if(drag){ if(drag.moved) commit(); drag = null; }
+});
+cv.addEventListener('click', e=>{
+  if(e.detail>1) return;
+  const d = hitDivider(e.offsetX, e.offsetY);
+  if(d){ selDiv = d; renderList(); return; }        // select divider
+  if(e.offsetY>laneTop && e.offsetY<laneBot){       // click span -> edit label
+    const i = spanAt(x2t(e.offsetX));
+    if(i>=0){ selDiv = null; openEditor(i); return; }
+  }
+  selDiv = null;
+  au.currentTime = Math.max(0, Math.min(DUR, x2t(e.offsetX)));
+});
+cv.addEventListener('dblclick', e=>{
+  if(hitDivider(e.offsetX, e.offsetY)) return;
+  if(e.offsetY<=laneTop || e.offsetY>=laneBot) return;
+  const t = +x2t(e.offsetX).toFixed(2);
+  const i = spanAt(t);
+  if(i<0 || t-spans[i].t0<0.2 || spans[i].t1-t<0.2) return;
+  const right = {t0:t, t1:spans[i].t1, label:spans[i].label};
+  spans[i] = {t0:spans[i].t0, t1:t, label:spans[i].label};
+  spans.splice(i+1, 0, right);
+  selDiv = i+1;
+  commit();
+  openEditor(i+1);   // name the new chord that starts at the divider
+});
+function deleteDivider(i){
+  if(i<1 || i>=spans.length) return;
+  const L = spans[i-1], Rt = spans[i];
+  const label = (L.label==='none'||L.label==='') ? Rt.label : L.label;
+  spans.splice(i-1, 2, {t0:L.t0, t1:Rt.t1, label});
+  selDiv = null;
+  commit();
+}
+cv.addEventListener('wheel', e=>{
+  e.preventDefault();
+  if(e.ctrlKey||e.metaKey){
+    const tAt = x2t(e.offsetX);
+    pxs = Math.max(12, Math.min(400, pxs*(e.deltaY<0?1.15:0.87)));
+    viewT = Math.max(0, tAt - e.offsetX/pxs);
+  } else {
+    viewT = Math.max(0, Math.min(DUR-10, viewT + (e.deltaY+e.deltaX)/pxs));
+  }
+}, {passive:false});
+
+// ---------------- transport & keys
+document.getElementById('play').onclick = togglePlay;
+function togglePlay(){ if(au.paused){ au.play(); document.getElementById('play').textContent='⏸ Pause'; }
+  else { au.pause(); document.getElementById('play').textContent='▶ Play'; } }
+document.addEventListener('keydown', e=>{
+  if(editing!==null) return;
+  if(e.code==='Space'){ e.preventDefault(); togglePlay(); }
+  if((e.key==='Delete'||e.key==='Backspace') && selDiv!==null){ e.preventDefault(); deleteDivider(selDiv); }
+  if((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='z'){
+    e.preventDefault();
+    (e.shiftKey ? api('/api/redo',{}) : api('/api/undo',{})).then(applyState).catch(()=>{});
+  }
+});
+document.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>{
+  au.playbackRate = +b.dataset.rate;
+  document.querySelectorAll('[data-rate]').forEach(x=>x.classList.toggle('active',x===b));
+});
+document.getElementById('zin').onclick = ()=>{ pxs=Math.min(400,pxs*1.3); };
+document.getElementById('zout').onclick = ()=>{ pxs=Math.max(12,pxs/1.3); };
+document.getElementById('undo').onclick = ()=>api('/api/undo',{}).then(applyState).catch(()=>{});
+document.getElementById('redo').onclick = ()=>api('/api/redo',{}).then(applyState).catch(()=>{});
+document.getElementById('dl').onclick = ()=>{
+  const blob = new Blob([JSON.stringify({piece:'Arabesque No 1 - take', exported:new Date().toISOString(),
+    annotations: spans}, null, 2)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'chord_ground_truth.json'; a.click();
+};
+const bkSel = document.getElementById('bk');
+bkSel.addEventListener('focus', async ()=>{
+  try{
+    const bks = await api('/api/backups');
+    bkSel.innerHTML = '<option value="">backups…</option>' + bks.map(b=>
+      `<option value="${b.id}">L${b.level} · ${b.created_at.replace('T',' ')} · ${b.action_count} actions</option>`).join('');
+  }catch(e){}
+});
+document.getElementById('restore').onclick = ()=>{
+  if(bkSel.value && confirm('Restore this backup? (current state stays undoable)'))
+    api('/api/restore', {id:+bkSel.value}).then(applyState).catch(e=>setStatus(e.message,true));
+};
+
+// ---------------- side list
+function renderList(){
+  const el = document.getElementById('annList'); el.innerHTML='';
+  document.getElementById('annCount').textContent = `Chord spans (${spans.length})`;
+  spans.forEach((s, i)=>{
+    const row = document.createElement('div'); row.className='ann';
+    const t = document.createElement('span'); t.className='t';
+    t.textContent = fmt(s.t0)+'–'+fmt(s.t1);
+    t.onclick = ()=>{ au.currentTime=s.t0; viewT=Math.max(0,s.t0-2); };
+    const inp = document.createElement('input'); inp.value=s.label;
+    if(s.label==='none') inp.className='none';
+    inp.onchange = ()=>{ s.label=inp.value.trim()||'none'; commit(); };
+    row.append(t, inp); el.append(row);
+  });
+}
+resize(); load(); loopFrame();
+</script>
+</body>
+</html>

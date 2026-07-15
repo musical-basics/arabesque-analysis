@@ -27,6 +27,22 @@ the engine uses). Output:
     ...
 ```
 
+## Repository layout
+
+- **[pipeline/REBUILD.md](pipeline/REBUILD.md)** — step-by-step directions
+  to rebuild the entire process from scratch (environment → transcription →
+  take detection → renderer → chord engine → ground-truth tuning → color
+  tints → score overlay → verification → gotchas).
+- **[pipeline/](pipeline/)** — the full working source: `render.py`
+  (renderer + chord engine + tints), `render_score.py`/`score_scroll.py`
+  (scrolling engraved score), `transcribe.py` (Modal GPU transcription),
+  `config.json` (all piece-specific values), `research/` (annotator
+  server/GUI, evaluator, parameter sweep, take-detection worked examples),
+  plus the runbook (`README.md`) and spec (`SPEC.md`).
+- **[ground_truth/](ground_truth/)** — the performer's span-by-span chord
+  annotations (the irreplaceable tuning data; the live copy is the
+  annotator's SQLite DB).
+
 Accuracy against the performer's own ground truth (first 45 s, 27 spans):
 **44% exact, 74% root-correct** — remaining misses are mostly
 relative-chord rotations and rootless dominants. The engine is part of a
